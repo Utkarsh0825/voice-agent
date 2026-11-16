@@ -39,6 +39,29 @@ scripts/stop.sh
 | Station panel, Quick reference | Live station info; fare/phone cheat‑sheet (training aid) |
 | Open‑chat name & voice | Companion persona for open chat, with voice preview |
 
+## Live call with Haru‑4B (Open chat → "Live call · Haru")
+[Haru‑4B](https://huggingface.co/higurashi-ai/Haru-4B) is a full‑duplex speech‑to‑speech model: it listens and
+talks at the same time in 133 ms frames, so you can interrupt each other like a real phone call. This app uses the
+8‑bit MLX build `nano16/Haru-4B-mlx-8bit` (6.6 GB, Apache‑2.0).
+- **Measured on this M4 Air:** 80 ms per 133 ms frame (0.60× real time), 0 dropped frames, peak 6.8 GB memory,
+  ~3 s load and ~2 s connect.
+- Personas: **NYC companion** (chat about anything), **Live subway customer** (a random scenario customer opens the
+  conversation; practice only, not scored), **Haru original**.
+- Voice: any of the 26 Kokoro voices; a short reference clip is generated and Haru speaks in that voice.
+- Use **headphones**; otherwise Haru can hear itself through the speakers.
+- While a Haru call is active the chat models are unloaded to keep memory safe. They reload automatically when you
+  go back to Training or Turn‑based chat.
+- Haru is a research base model. It doesn't follow instructions strictly and can drift or state wrong facts, so
+  scored training always uses the guarded Training mode.
+
+## Natural pronunciation
+Before speaking, the customer's text is converted to how a New Yorker would say it (the screen text is unchanged):
+911 → "nine one one" (also 988 / 311 / 511), phone numbers read digit by digit, OMNY / NYPD / MTA / EMS / JFK
+spelled out, "42 St" → "42nd Street", "Av" → "Avenue", "A/C" → "A and C", "$3.00" → "3 dollars", web
+addresses → "lost and found dot M T A dot info", plus local names (Houston = "HOW‑stun", Throop = "troop",
+DeKalb, Kosciuszko, Schermerhorn, Mosholu…). Unknown words fall back to eSpeak. Add your own words in
+`config/pronunciations.json` (for example `"OMNY": "omni"`, the MTA's official pronunciation) and restart.
+
 ## Scenarios (30)
 Your 10: Phone on Track, Child Missed Train, Bleeding Injury, Fire in Trash Cans, Smoking Suitcase, Train Timing,
 Knife Threat, Wheelchair Access Gate, Elevator Alternative, Payment Failure.
@@ -74,7 +97,4 @@ Everything except the live MTA feeds runs locally. If the internet is off, scena
 - The scorer is a 4B model. Scoring is grounded (it must cite your lines, safety rules are enforced in code), but
   its "Try saying" suggestions can occasionally contain an inaccurate detail. Use it as coaching, not certification.
 - Diversity comes from names, neighborhoods, ages, jobs, moods, languages and voices, never from stereotypes.
-- **Haru‑4B** (higurashi‑ai, full‑duplex speech‑to‑speech) was evaluated but not installed: it needs 6.6–10.5 GB
-  of disk (only ~12 GB was free), and it's a base model that doesn't follow instructions, so it can't enforce the
-  NYCT guardrails or the 5‑question/scoring flow. It would suit Open chat.
-  FlashLabs Chroma‑4B is CUDA‑only and does not run on a Mac.
+FlashLabs Chroma‑4B is CUDA‑only and does not run on a Mac.

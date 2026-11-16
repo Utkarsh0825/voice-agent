@@ -1,9 +1,23 @@
 import { useEffect, useRef, useState } from "react";
+import HaruCall from "./HaruCall";
 import { api, type J } from "./api";
 import { useConversation } from "./useConversation";
 import { Avatar, Composer } from "./components/Voice";
 
-export default function OpenChat({ settings }: { settings: J }) {
+export default function OpenChat({ settings, meta }: { settings: J; meta: J }) {
+  const [engine, setEngine] = useState<"turn" | "haru">(meta.haru ? "haru" : "turn");
+  return (
+    <div className="flex h-full flex-col">
+      {meta.haru && <div className="flex justify-center pt-4"><div className="flex rounded-full p-1 text-xs" style={{ background: "var(--panel-2)" }}>
+        <button className={`rounded-full px-3 py-1 ${engine === "haru" ? "bg-[color:var(--panel)] shadow-sm font-medium" : "muted"}`} onClick={() => setEngine("haru")}>Live call · Haru</button>
+        <button className={`rounded-full px-3 py-1 ${engine === "turn" ? "bg-[color:var(--panel)] shadow-sm font-medium" : "muted"}`} onClick={() => setEngine("turn")}>Turn-based · {settings.chat_model.split("-")[0]}</button>
+      </div></div>}
+      <div className="min-h-0 flex-1">{engine === "haru" ? <div className="mx-auto max-w-3xl px-6 py-6"><HaruCall settings={settings} voices={meta.voices} /></div> : <TurnChat settings={settings} />}</div>
+    </div>
+  );
+}
+
+function TurnChat({ settings }: { settings: J }) {
   const conv = useConversation({ replyUrl: (id) => `/api/open/${id}/reply`, handsFree: settings.hands_free, voice: settings.voice });
   const [ready, setReady] = useState(false);
   const started = useRef(false);

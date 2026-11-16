@@ -40,7 +40,7 @@ export default function App() {
         <button className="btn btn-soft !p-2" title="Settings" onClick={() => setShowSettings(true)}><Cog size={16} /></button>
       </header>
       <main className="min-h-0 flex-1 overflow-auto">
-        {!s.guardrails ? <OpenChat key={view.key} settings={s} />
+        {!s.guardrails ? <OpenChat key={view.key} settings={s} meta={meta} />
           : view.kind === "home" ? <Home scenarios={meta.scenarios} onStart={start} live={live} />
           : <Session key={view.key} scenarioId={view.id} settings={s} onExit={() => setView({ kind: "home", key: Date.now() })} onNext={start} />}
       </main>

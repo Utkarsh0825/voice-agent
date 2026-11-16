@@ -7,10 +7,15 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+import queue
+import threading
+
+import numpy as np
+from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from . import live, personas, session
+from .haru import HARU, available as haru_available, build_card
 from .llm import ENGINE, MODEL_INFO, installed
 from .scenarios import SCENARIOS, fill, public
 from .stt import STT_ENGINE
@@ -62,7 +67,7 @@ def meta():
     return {"scenarios": [public(s) for s in SCENARIOS], "settings": session.SETTINGS, "models": installed(),
             "loaded": ENGINE.loaded(), "tts_engine": "kokoro" if TTS_ENGINE.error is None else "macos_say",
             "tts_error": TTS_ENGINE.error, "stt": {"running": STT_ENGINE.running, "model": STT_ENGINE.model.name if STT_ENGINE.model else None},
-            "voices": personas.VOICES and sorted({v for vs in personas.VOICES.values() for v in vs}), "live": live.status()}
+            "haru": haru_available(), "voices": personas.VOICES and sorted({v for vs in personas.VOICES.values() for v in vs}), "live": live.status()}
 
 
 @app.patch("/api/settings")
@@ -102,6 +107,7 @@ def _panel(sess: dict) -> dict | None:
 
 @app.post("/api/session/start")
 async def start(body: dict):
+    await asyncio.to_thread(HARU.unload)
     try:
         sess, turn = await asyncio.to_thread(session.start, body.get("scenario_id"))
     except KeyError as e:
@@ -157,6 +163,7 @@ def history():
 # ---------------------------------------------------------------- open chat (guardrails off)
 @app.post("/api/open/start")
 async def open_start():
+    await asyncio.to_thread(HARU.unload)
     s = session.open_start()
     hello = f"Hey, I'm {session.SETTINGS['open_name']}. What's on your mind?"
     s["history"].append({"role": "assistant", "content": hello})
@@ -199,6 +206,85 @@ async def tts_preview(body: dict):
 @app.get("/api/models")
 def models():
     return {"installed": installed(), "loaded": ENGINE.loaded(), "info": MODEL_INFO, "stats": ENGINE.last_stats}
+
+
+# ---------------------------------------------------------------- Haru full-duplex
+@app.get("/api/haru/status")
+def haru_status():
+    return {"available": haru_available(), "loaded": HARU.model is not None, "active": HARU.active.is_set(),
+            "last": HARU.last, "load_seconds": HARU.load_seconds}
+
+
+@app.post("/api/haru/unload")
+async def haru_unload():
+    await asyncio.to_thread(HARU.unload)
+    return {"loaded": HARU.model is not None}
+
+
+@app.websocket("/api/haru/ws")
+async def haru_ws(ws: WebSocket):
+    """Client sends a JSON config, then raw float32 24 kHz mic audio (any chunk size).
+    Server sends binary float32 audio frames (3200 samples) and JSON events (text, stats, status)."""
+    await ws.accept()
+    if not haru_available():
+        await ws.send_json({"type": "error", "message": "Haru model not installed"})
+        await ws.close()
+        return
+    if HARU.active.is_set():
+        await ws.send_json({"type": "error", "message": "Another Haru call is active"})
+        await ws.close()
+        return
+    cfg = await ws.receive_json()
+    voice = cfg.get("voice") or session.SETTINGS["open_voice"]
+    card, speak_first, info = build_card(cfg.get("persona", "companion"), cfg.get("name") or session.SETTINGS["open_name"],
+                                         voice, cfg.get("user_name", ""))
+    await ws.send_json({"type": "info", **info})
+    loop = asyncio.get_running_loop()
+    outq: asyncio.Queue = asyncio.Queue()
+    inq: queue.Queue = queue.Queue()
+    stop = threading.Event()
+    fut = HARU.run(card, voice, speak_first, inq, lambda item: loop.call_soon_threadsafe(outq.put_nowait, item), stop)
+
+    async def reader():
+        try:
+            while True:
+                msg = await ws.receive()
+                if msg.get("type") == "websocket.disconnect":
+                    break
+                if msg.get("bytes"):
+                    inq.put(np.frombuffer(msg["bytes"], dtype=np.float32).copy())
+                elif msg.get("text") and "stop" in msg["text"]:
+                    break
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        stop.set()
+
+    async def writer():
+        while not (stop.is_set() and outq.empty()):
+            try:
+                item = await asyncio.wait_for(outq.get(), timeout=0.5)
+            except asyncio.TimeoutError:
+                if fut.done():
+                    break
+                continue
+            try:
+                if isinstance(item, dict):
+                    await ws.send_json(item)
+                else:
+                    await ws.send_bytes(item.audio.astype(np.float32).tobytes())
+                    if item.text:
+                        await ws.send_json({"type": "text", "text": item.text})
+            except Exception:
+                stop.set()
+                break
+
+    await asyncio.gather(reader(), writer())
+    stop.set()
+    await asyncio.wrap_future(fut)
+    try:
+        await ws.close()
+    except Exception:
+        pass
 
 
 @app.get("/{path:path}", include_in_schema=False)

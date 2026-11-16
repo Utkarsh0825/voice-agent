@@ -1,0 +1,8 @@
+{
+  "_note": "How the customer voice SAYS words. Keys = written form, values = spoken form. Restart the app after editing. OMNY is officially pronounced 'omni' - change it to \"omni\" if you prefer that.",
+  "OMNY": "O M N Y",
+  "MetroCard": "Metro Card",
+  "AirTrain": "Air Train",
+  "Access-A-Ride": "Access a Ride",
+  "SIR": "Staten Island Railway"
+}

@@ -13,6 +13,7 @@ import numpy as np
 import soundfile as sf
 
 from .llm import EXEC, ROOT
+from .speakable import speakable
 
 KOKORO = ROOT / "models" / "tts" / "Kokoro-82M-bf16"
 SAY_FALLBACK = {"female": "Samantha", "male": "Alex"}
@@ -52,7 +53,7 @@ class TTS:
             return out.read_bytes()
 
     def synth(self, text: str, voice: str, speed: float = 1.0, gender: str = "female") -> tuple[bytes, dict]:
-        text = re.sub(r"\s+", " ", text).strip()
+        text = speakable(re.sub(r"\s+", " ", text).strip())   # 911 → "nine one one", OMNY → "O M N Y", 42 St → 42nd Street
         t = time.perf_counter()
         if self.error is None:
             try:
