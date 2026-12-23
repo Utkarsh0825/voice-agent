@@ -1,7 +1,6 @@
 """Prompts: the customer role, the per-turn step tracker and the coaching review."""
 from __future__ import annotations
 
-import re
 
 POLICY_FACTS = """Reference facts (NYCT, 2026): subway/local bus fare $3.00; reduced fare $1.50 (65+, disability, Medicare);
 OMNY weekly cap $35; OMNY help 877-789-6669 / omny.info; lost items: lostandfound.mta.info or 511; never go onto the
@@ -55,7 +54,6 @@ def closing(resolved: bool) -> str:
 
 
 def tracker(customer_line: str, agent_line: str, action: str) -> str:
-    action = re.sub(r"\s*\([^)]*\)", "", action)   # bracketed examples made the check too strict
     return f"""You check a trainee subway Station Agent, strictly. Judge ONLY the words in the reply.
 CUSTOMER said: "{customer_line}"
 AGENT replied: "{agent_line}"
