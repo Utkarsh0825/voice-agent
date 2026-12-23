@@ -28,7 +28,7 @@ class STT:
     def start(self) -> None:
         if self.running or not self.model:
             return
-        log = open(ROOT / "data" / "whisper.log", "ab")
+        log = open(ROOT / "data" / "whisper.log", "wb")
         self.proc = subprocess.Popen([self.bin, "-m", str(self.model), "--host", "127.0.0.1", "--port", str(PORT),
                                       "-t", "6", "-l", "en"], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         for _ in range(120):

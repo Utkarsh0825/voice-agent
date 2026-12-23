@@ -34,8 +34,6 @@ body { margin: 0; background: var(--bg); color: var(--text); -webkit-font-smooth
 .card:hover { transform: translateY(-2px); box-shadow: 0 10px 30px rgba(0,0,0,.08); border-color: rgba(0,57,166,.35); }
 .fade-in { animation: fade .35s ease both; }
 @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.pop { animation: pop .45s cubic-bezier(.2,1.4,.4,1) both; }
-@keyframes pop { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
 .backdrop { background: rgba(0,0,0,.35); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 .orb { transition: transform .08s linear, box-shadow .2s; }
 .dots span { animation: blink 1.2s infinite both; display: inline-block; }

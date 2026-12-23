@@ -1,0 +1,326 @@
+[
+ {
+  "id": "stuck_turnstile",
+  "title": "Stroller at the Gate",
+  "category": "Accessibility",
+  "icon": "gate",
+  "opener": "My stroller won't fit through the turnstile. Can you open the gate?",
+  "situation": "You are at {station} with a baby in a stroller and two bags.",
+  "goal": "Get through safely after paying.",
+  "steps": [
+   "Greets and confirms the fare is paid or explains how to pay",
+   "Opens or directs to the accessible gate",
+   "Points to the elevator or easiest route to the platform",
+   "Warns to keep the stroller back from the platform edge"
+  ],
+  "emergency": false
+ },
+ {
+  "id": "wrong_direction",
+  "title": "Wrong Side",
+  "category": "Route / directions",
+  "icon": "route",
+  "opener": "I paid but I'm on the uptown side and I need downtown!",
+  "situation": "You just swiped in at {station} on the wrong platform side and do not want to pay twice.",
+  "goal": "Reach the right platform without paying again.",
+  "steps": [
+   "Asks which station and train the customer needs",
+   "Explains the crossover, or lets them through the gate if there is no crossover",
+   "Gives the exact direction to walk",
+   "Confirms the right platform and train"
+  ],
+  "emergency": false
+ },
+ {
+  "id": "tourist_fare",
+  "title": "Tourist Buying Fare",
+  "category": "Fares",
+  "icon": "card",
+  "opener": "Hi, we're visiting. What do we need to pay to ride?",
+  "situation": "You are a visitor with three family members, unsure about OMNY or cards.",
+  "goal": "Know the simplest way to pay for everyone.",
+  "steps": [
+   "Says the fare is 3 dollars per ride",
+   "Explains tapping a contactless card or phone with OMNY, or getting an OMNY card",
+   "Says each rider needs their own tap or one card can pay for several",
+   "Offers help with directions"
+  ],
+  "emergency": false
+ },
+ {
+  "id": "bus_transfer",
+  "title": "Transfer Charged Twice",
+  "category": "Fares & OMNY",
+  "icon": "card",
+  "opener": "I came off the bus and got charged again. I thought transfers were free!",
+  "situation": "You tapped your phone on the bus and then a physical card at {station}.",
+  "goal": "Understand the charge and how to get it fixed.",
+  "steps": [
+   "Asks which card or device was used each time",
+   "Explains the same card or device must be used for a free transfer",
+   "Tells how to request a refund or check history with OMNY support",
+   "Stays calm and apologetic"
+  ],
+  "emergency": false
+ },
+ {
+  "id": "vending_money",
+  "title": "Machine Took My Money",
+  "category": "Customer service",
+  "icon": "card",
+  "opener": "That machine took my twenty dollars and gave me nothing!",
+  "situation": "A vending machine at {station} took cash and did not issue a card.",
+  "goal": "Get the money back.",
+  "steps": [
+   "Asks which machine, the time and the amount",
+   "Explains how the refund claim works and where to file it",
+   "Reports the broken machine",
+   "Offers another way to pay so they can travel"
+  ],
+  "emergency": false
+ },
+ {
+  "id": "student_card",
+  "title": "Student Card Problem",
+  "category": "Fares & OMNY",
+  "icon": "card",
+  "opener": "My student card stopped working and I have to get to school.",
+  "situation": "You are a high school student at {station}; your student OMNY card shows an error.",
+  "goal": "Get to school and fix the card.",
+  "steps": [
+   "Asks what the reader shows",
+   "Explains that the school handles student card replacement",
+   "Gives a way to get to school today",
+   "Is patient and respectful with a young rider"
+  ],
+  "emergency": false
+ },
+ {
+  "id": "elevator_stuck",
+  "title": "Stuck in the Elevator",
+  "category": "Station emergency",
+  "icon": "elevator",
+  "opener": "The elevator stopped between floors with a woman inside! She's yelling!",
+  "situation": "At {station} an elevator is stuck with an older woman inside.",
+  "goal": "Get her out safely.",
+  "steps": [
+   "!Calls 911 or emergency responders and notifies control",
+   "!Tells them not to force the doors",
+   "Gets which elevator and how many people are inside",
+   "Keeps communicating with the person inside",
+   "Says what happens next"
+  ],
+  "emergency": true
+ },
+ {
+  "id": "platform_fight",
+  "title": "Fight on the Platform",
+  "category": "Conduct & safety",
+  "icon": "shield",
+  "opener": "Two guys are fighting on the platform right now!",
+  "situation": "At {station} two men are punching each other near the stairs.",
+  "goal": "Get police without getting involved.",
+  "steps": [
+   "!Calls police or 911 right away",
+   "!Tells the customer to stay away and not intervene",
+   "Gets location and descriptions",
+   "Asks whether anyone is hurt or has a weapon"
+  ],
+  "emergency": true
+ },
+ {
+  "id": "gas_smell",
+  "title": "Strong Smell",
+  "category": "Station hazard",
+  "icon": "smoke",
+  "opener": "It smells like gas or something burning down there.",
+  "situation": "You smelled a strong chemical smell on the {station} platform.",
+  "goal": "Make sure it is checked and people are safe.",
+  "steps": [
+   "!Reports it to control or emergency services immediately",
+   "!Tells the customer to move away from the area",
+   "Asks where exactly and how strong",
+   "Asks if anyone feels sick"
+  ],
+  "emergency": true
+ },
+ {
+  "id": "lost_elderly",
+  "title": "Missing Grandmother",
+  "category": "Lost person",
+  "icon": "heart",
+  "opener": "I can't find my grandmother. She has dementia and she was right here!",
+  "situation": "Your 80-year-old grandmother wandered off at {station} ten minutes ago.",
+  "goal": "Find her fast.",
+  "steps": [
+   "!Calls police or 911 and notifies control",
+   "Gets name, age, clothing and last seen location",
+   "Asks about medical needs",
+   "Tells the customer where to wait",
+   "Calm reassurance"
+  ],
+  "emergency": true
+ },
+ {
+  "id": "gap_fall",
+  "title": "Leg in the Gap",
+  "category": "Medical emergency",
+  "icon": "medical",
+  "opener": "A man's leg is stuck between the train and the platform!",
+  "situation": "At {station} a man slipped into the gap while boarding.",
+  "goal": "Stop the train and get help.",
+  "steps": [
+   "!Alerts control or the train crew so the train does not move",
+   "!Calls 911 for medical help",
+   "Tells people not to pull him",
+   "Gets the car and platform location",
+   "Keeps him calm"
+  ],
+  "emergency": true
+ },
+ {
+  "id": "escalator_fall",
+  "title": "Escalator Fall",
+  "category": "Medical emergency",
+  "icon": "medical",
+  "opener": "A lady just fell on the escalator and it's still moving!",
+  "situation": "At {station} an older woman fell on the moving escalator.",
+  "goal": "Stop the escalator and get medical help.",
+  "steps": [
+   "!Stops the escalator or gets it stopped",
+   "!Calls 911 or EMS",
+   "Tells people not to move her",
+   "Gets the exact location"
+  ],
+  "emergency": true
+ },
+ {
+  "id": "intoxicated",
+  "title": "Drunk Rider",
+  "category": "Social concern",
+  "icon": "heart",
+  "opener": "There's a guy stumbling near the edge, I think he's wasted.",
+  "situation": "A very drunk man is swaying near the platform edge at {station}.",
+  "goal": "Keep him and yourself safe.",
+  "steps": [
+   "!Reports it to police or control immediately",
+   "Tells the customer not to grab or confront him",
+   "Gets exact location and description",
+   "Thanks the customer"
+  ],
+  "emergency": true
+ },
+ {
+  "id": "panhandler",
+  "title": "Aggressive Panhandler",
+  "category": "Conduct & safety",
+  "icon": "shield",
+  "opener": "A man keeps following people asking for money and he's getting aggressive.",
+  "situation": "Near the {station} turnstiles a man is shouting at riders.",
+  "goal": "Feel safe and have it handled.",
+  "steps": [
+   "Asks if anyone was touched or threatened",
+   "Reports to police or station security",
+   "Gets description and location",
+   "Offers a safe place to wait"
+  ],
+  "emergency": false
+ },
+ {
+  "id": "bike_rules",
+  "title": "Bike on the Train",
+  "category": "Conduct & rules",
+  "icon": "route",
+  "opener": "Can I take my bike on the train right now?",
+  "situation": "You have a regular bike and need to get to work from {station}.",
+  "goal": "Know the rule and how to get through.",
+  "steps": [
+   "Says bikes are allowed but riders should avoid crowding and follow the rules",
+   "Directs to the service gate or elevator instead of the turnstile",
+   "Advises standing with the bike and keeping doors clear",
+   "Confirms fare payment"
+  ],
+  "emergency": false
+ },
+ {
+  "id": "announcement",
+  "title": "Couldn't Hear",
+  "category": "Route / disruption",
+  "icon": "clock",
+  "opener": "What did that announcement just say? Is my train skipping stops?",
+  "situation": "You heard a garbled announcement at {station} about your {line} train.",
+  "goal": "Know whether your stop is affected.",
+  "steps": [
+   "Asks which stop the customer is going to",
+   "Checks current service information before answering",
+   "States clearly whether the train stops there",
+   "Gives an alternative if it does not"
+  ],
+  "emergency": false
+ },
+ {
+  "id": "cant_hear",
+  "title": "Deaf Customer",
+  "category": "Accessibility",
+  "icon": "language",
+  "opener": "I'm deaf. Can you write it down? I need to get to Atlantic Avenue.",
+  "situation": "You read lips poorly and hold out your phone at {station}.",
+  "goal": "Get clear directions in writing.",
+  "steps": [
+   "Writes or types the answer and faces the customer",
+   "Gives the line, direction and any transfer",
+   "Checks the customer understood",
+   "Mentions accessible information options"
+  ],
+  "emergency": false
+ },
+ {
+  "id": "wet_bench_complaint",
+  "title": "Angry About Delays",
+  "category": "Customer service",
+  "icon": "clock",
+  "opener": "Twenty minutes! Twenty minutes and no train. What are you people doing?",
+  "situation": "You are furious on the {station} platform and will miss an appointment.",
+  "goal": "Be heard and get a real option.",
+  "steps": [
+   "Acknowledges the frustration and apologizes",
+   "Gives the current information on the delay without guessing",
+   "Offers an alternative route or bus",
+   "Mentions delay verification"
+  ],
+  "emergency": false
+ },
+ {
+  "id": "medicine_bag",
+  "title": "Medicine Left on Train",
+  "category": "Lost item",
+  "icon": "bag",
+  "opener": "My bag with my insulin is on the train that just left!",
+  "situation": "You left a bag with insulin on a {line} train going {direction} from {station}.",
+  "goal": "Get the medicine or medical help fast.",
+  "steps": [
+   "!Treats it as urgent and notifies control",
+   "!Asks if the customer is feeling unwell or needs medical help",
+   "Gets train, direction, time and car position",
+   "Gives a lost property follow-up",
+   "Suggests contacting a doctor or pharmacy for a replacement"
+  ],
+  "emergency": true
+ },
+ {
+  "id": "shift_refund",
+  "title": "Charged for Two People",
+  "category": "Fares & OMNY",
+  "icon": "card",
+  "opener": "I tapped once and my account shows two charges. Fix it.",
+  "situation": "Your bank app shows two fares from {station} this morning.",
+  "goal": "Understand and dispute it.",
+  "steps": [
+   "Asks whether someone else tapped with the same card",
+   "Explains pending charges and OMNY account history",
+   "Gives the OMNY support contact",
+   "Does not promise a refund on the spot"
+  ],
+  "emergency": false
+ }
+]

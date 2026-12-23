@@ -47,14 +47,11 @@ STATION_BY_KEY = {k: {"key": k, "name": n, "stops": s} for k, n, s in STATIONS}
 
 _cache: dict[str, tuple[float, object]] = {}
 _lock = threading.Lock()
+_busy: set[str] = set()
 _status = {"ok": None, "last_error": None, "last_fetch": None}
 
 
-def _get(url: str, ttl: int, binary: bool = False):
-    with _lock:
-        hit = _cache.get(url)
-        if hit and time.time() - hit[0] < ttl:
-            return hit[1]
+def _fetch(url: str, binary: bool):
     try:
         r = httpx.get(url, timeout=8, headers={"User-Agent": "station-agent-trainer"})
         r.raise_for_status()
@@ -67,6 +64,20 @@ def _get(url: str, ttl: int, binary: bool = False):
         _status.update(ok=False, last_error=f"{type(e).__name__}: {e}"[:200])
         with _lock:
             return _cache.get(url, (0, None))[1]
+    finally:
+        _busy.discard(url)
+
+
+def _get(url: str, ttl: int, binary: bool = False):
+    """Never make the trainee wait for a refresh: serve what we have and update it in the background."""
+    with _lock:
+        hit = _cache.get(url)
+    if hit is None:
+        return _fetch(url, binary)
+    if time.time() - hit[0] >= ttl and url not in _busy:
+        _busy.add(url)
+        threading.Thread(target=_fetch, args=(url, binary), daemon=True).start()
+    return hit[1]
 
 
 def status() -> dict:
@@ -184,7 +195,7 @@ def bind(scenario: dict, rng: random.Random | None = None) -> dict:
     """Pick a real station/line/alert/outage for the scenario. Returns facts for the customer + judge."""
     r = rng or random.Random()
     sid = scenario["id"]
-    station_key = "yankee" if False else r.choice(list(STATION_BY_KEY))
+    station_key = r.choice(list(STATION_BY_KEY))
     if sid == "yankee_stadium":
         station_key = r.choice(["times_sq", "grand_central", "union_sq", "herald_sq"])
     if sid == "jfk_airport":

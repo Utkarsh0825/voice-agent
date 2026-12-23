@@ -1,5 +1,5 @@
 """Training scenarios. Each has: what the customer knows (hidden from the agent), what a strong Station Agent
-does (weighted checklist used by the scorer; `critical` items cap the score at 1 if missed), optional live
+does (weighted checklist used for live step tracking and coaching; `critical` items must be done to resolve), optional live
 MTA data hooks, and official reference links shown in the debrief.
 
 Policy facts used in checklists were checked against public MTA sources (Nov 2026): base fare $3.00, reduced
@@ -8,6 +8,12 @@ retrieve items from the tracks yourself, Customer Service Centers handle Reduced
 877-789-6669, emergencies 911, mental-health crisis 988.
 """
 from __future__ import annotations
+
+import json
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
 
 L = {  # reference links
     "alerts": ("Service alerts", "https://www.mta.info/alerts"),
@@ -349,12 +355,62 @@ class _Safe(dict):
 
 
 def fill(template: str, facts: dict) -> str:
-    return template.format_map(_Safe({k: v for k, v in facts.items() if isinstance(v, str)}))
+    try:
+        return template.format_map(_Safe({k: v for k, v in facts.items() if isinstance(v, str)}))
+    except (ValueError, IndexError, AttributeError, KeyError):   # stray braces in a hand-written scenario
+        return template
+
+
+# ---------------------------------------------------------------- daily-life pack and your own scenarios
+def _build(d: dict, custom: bool) -> dict:
+    """Compact form → scenario. Steps are lines of text; a leading "!" marks a safety-critical step."""
+    lines = [x.strip() for x in d["steps"] if x.strip()]
+    checklist = [C(f"step{i + 1}", x.lstrip("! "), 2.5 if x.startswith("!") else 1.0, x.startswith("!")) for i, x in enumerate(lines)]
+    return {"id": d["id"], "title": d["title"], "category": d.get("category") or "My scenarios", "icon": d.get("icon", "station"),
+            "opener": d["opener"], "situation": d["situation"], "goal": d.get("goal") or "Get this sorted out.",
+            "checklist": checklist, "emergency": bool(d.get("emergency")), "live": None, "link_items": [],
+            "custom": custom, "steps": lines}
+
+
+PACK_FILE = ROOT / "config" / "daily_scenarios.json"
+CUSTOM_FILE = ROOT / "config" / "my_scenarios.json"
+
+
+def _read(path) -> list[dict]:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return []
+
+
+def everything() -> list[dict]:
+    """Read on every call, so a new or edited scenario appears without a restart."""
+    return SCENARIOS + [_build(d, False) for d in _read(PACK_FILE)] + [_build(d, True) for d in _read(CUSTOM_FILE)]
+
+
+def save_custom(d: dict) -> dict:
+    steps = [str(x).strip()[:200] for x in d.get("steps", []) if str(x).strip()][:10]
+    clean = {k: str(d.get(k, "")).strip()[:400] for k in ("title", "category", "opener", "situation", "goal")}
+    if not (clean["title"] and clean["opener"] and clean["situation"] and steps):
+        raise ValueError("Title, first line, situation and at least one step are required")
+    existing = _read(CUSTOM_FILE)
+    sid = d.get("id") if any(x["id"] == d.get("id") for x in existing) else "my_" + uuid.uuid4().hex[:8]
+    entry = clean | {"id": sid, "steps": steps, "emergency": bool(d.get("emergency"))}
+    existing = [x for x in existing if x["id"] != sid] + [entry]
+    CUSTOM_FILE.write_text(json.dumps(existing, indent=2))
+    return public(_build(entry, True))
+
+
+def delete_custom(sid: str) -> None:
+    CUSTOM_FILE.write_text(json.dumps([x for x in _read(CUSTOM_FILE) if x["id"] != sid], indent=2))
 
 
 def get(sid: str) -> dict | None:
-    return next((s for s in SCENARIOS if s["id"] == sid), None)
+    return next((s for s in everything() if s["id"] == sid), None)
 
 
 def public(s: dict) -> dict:
-    return {k: s[k] for k in ("id", "title", "category", "icon", "opener", "emergency", "live")}
+    out = {k: s[k] for k in ("id", "title", "category", "icon", "opener", "emergency", "live")}
+    if s.get("custom"):
+        out |= {"custom": True, "situation": s["situation"], "goal": s["goal"], "steps": s["steps"]}
+    return out

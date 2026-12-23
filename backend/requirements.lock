@@ -26,7 +26,6 @@ filelock==4.2.10
 fsspec==2026.9.0
 gtfs-realtime-bindings==3.0.0
 h11==0.16.0
--e git+https://github.com/higurashi-ai/Haru@7fe6b7665f8bf035998f401f8cb779fbe53f2751#egg=haru_speech_mlx&subdirectory=haru_mlx
 hf-xet==1.8.0
 httpcore==1.0.9
 httpcore2==2.16.2

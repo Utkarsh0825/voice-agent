@@ -1,7 +1,9 @@
-// Microphone capture with simple voice-activity detection (hands-free) or push-to-talk.
-// Audio is encoded to 16 kHz mono WAV and sent only to the local backend for whisper.cpp transcription.
+// One always-open microphone. Hands-free: detects speech and ends the turn on a short pause.
+// Booth mode: captures only while the talk button is held, optionally amplified like a booth speaker.
+// Audio goes only to the local backend (whisper.cpp) as 16 kHz WAV.
 
 export type Level = (v: number) => void;
+export type ListenOpts = { mode: "auto" | "hold"; pauseMs: number; onLevel?: Level; idleMs?: number };
 
 function encodeWav(samples: Float32Array, rate: number) {
   const buf = new ArrayBuffer(44 + samples.length * 2), v = new DataView(buf);
@@ -24,76 +26,106 @@ function resample(input: Float32Array, from: number, to: number) {
   return out;
 }
 
+type Job = ListenOpts & { resolve: (b: Blob | null) => void; chunks: Float32Array[]; speaking: boolean; silence: number; spoken: number; waited: number };
+
 export class Mic {
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
-  private proc: ScriptProcessorNode | null = null;
-  private chunks: Float32Array[] = [];
-  private resolve: ((b: Blob | null) => void) | null = null;
-  private speaking = false;
-  private silenceMs = 0;
-  private spokenMs = 0;
-  private noise = 0.01;
-  active = false;
+  private src: MediaStreamAudioSourceNode | null = null;
+  private speaker: GainNode | null = null;
+  private job: Job | null = null;
+  private pre: Float32Array[] = [];
+  private noise = 0.006;
+  private held = false;
 
   async open() {
-    if (this.stream) return;
+    if (this.ctx) { await this.ctx.resume(); return; }
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const ctx = (this.ctx = new AudioContext());
+    this.src = ctx.createMediaStreamSource(this.stream);
+    const proc = ctx.createScriptProcessor(2048, 1, 1);
+    proc.onaudioprocess = (e) => this.frame(e.inputBuffer.getChannelData(0));
+    this.src.connect(proc); proc.connect(ctx.destination);
+    // booth speaker chain: narrow band like a PA, silent until the button is held
+    const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 350;
+    const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 3200;
+    this.speaker = ctx.createGain(); this.speaker.gain.value = 0;
+    this.src.connect(hp); hp.connect(lp); lp.connect(this.speaker); this.speaker.connect(ctx.destination);
   }
 
-  /** Start capturing. In VAD mode resolves automatically after ~1.1 s of silence following speech. */
-  async listen(opts: { vad: boolean; onLevel?: Level; maxMs?: number }): Promise<Blob | null> {
-    await this.open();
-    this.ctx = new AudioContext();
-    const src = this.ctx.createMediaStreamSource(this.stream!);
-    this.proc = this.ctx.createScriptProcessor(2048, 1, 1);
-    this.chunks = []; this.speaking = false; this.silenceMs = 0; this.spokenMs = 0; this.active = true;
-    const rate = this.ctx.sampleRate, frameMs = (2048 / rate) * 1000, maxMs = opts.maxMs ?? 30000;
-    let elapsed = 0, calib = 0;
-    this.proc.onaudioprocess = (e) => {
-      const d = e.inputBuffer.getChannelData(0);
-      let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
-      const rms = Math.sqrt(s / d.length);
-      opts.onLevel?.(Math.min(1, rms * 12));
-      elapsed += frameMs;
-      if (calib < 6) { this.noise = calib === 0 ? rms : (this.noise * calib + rms) / (calib + 1); calib++; }
-      const thr = Math.max(0.012, this.noise * 3);
-      if (this.speaking || rms > thr) this.chunks.push(new Float32Array(d));
-      if (!opts.vad) { if (elapsed > maxMs) this.finish(); return; }
-      if (rms > thr) { this.speaking = true; this.silenceMs = 0; this.spokenMs += frameMs; }
-      else if (this.speaking) { this.silenceMs += frameMs; if (this.silenceMs > 1100 && this.spokenMs > 300) this.finish(); }
-      if (elapsed > maxMs) this.finish();
-    };
-    src.connect(this.proc); this.proc.connect(this.ctx.destination);
-    return new Promise((res) => { this.resolve = res; });
+  private frame(d: Float32Array) {
+    const j = this.job;
+    let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
+    const rms = Math.sqrt(s / d.length), ms = (d.length / this.ctx!.sampleRate) * 1000;
+    const copy = new Float32Array(d);
+    const thr = Math.max(0.012, this.noise * 3);
+    if (!j) return;
+    j.onLevel?.(Math.min(1, rms * 12));
+    if (j.mode === "hold") { if (this.held) j.chunks.push(copy); return; }
+    if (!j.speaking) {
+      if (rms > thr) { j.speaking = true; j.chunks.push(...this.pre, copy); j.spoken = ms; }   // pre-roll keeps the first syllable
+      else {
+        this.noise = this.noise * 0.95 + rms * 0.05;
+        this.pre.push(copy); if (this.pre.length > 7) this.pre.shift();
+        j.waited += ms; if (j.idleMs && j.waited > j.idleMs) this.finish();
+      }
+      return;
+    }
+    j.chunks.push(copy);
+    if (rms > thr) { j.silence = 0; j.spoken += ms; } else j.silence += ms;
+    if (j.silence > j.pauseMs || j.spoken + j.silence > 30000) {
+      if (j.spoken < 250) { j.speaking = false; j.chunks = []; j.silence = 0; j.spoken = 0; }   // a cough or a click
+      else this.finish();
+    }
   }
 
-  finish() {
-    if (!this.active) return;
-    this.active = false;
-    this.proc?.disconnect();
-    const rate = this.ctx?.sampleRate || 48000;
-    this.ctx?.close();
-    const total = this.chunks.reduce((n, c) => n + c.length, 0);
+  listen(opts: ListenOpts): Promise<Blob | null> {
+    this.cancel();
+    this.pre = [];
+    return new Promise((resolve) => { this.job = { ...opts, resolve, chunks: [], speaking: false, silence: 0, spoken: 0, waited: 0 }; });
+  }
+
+  /** Booth button. Releasing sends what was said. */
+  hold(down: boolean, monitor: boolean) {
+    if (!this.ctx || down === this.held) return;
+    this.held = down;
+    this.speaker!.gain.setTargetAtTime(down && monitor ? 0.55 : 0, this.ctx.currentTime, 0.015);
+    this.click(down ? 880 : 520);
+    if (!down && this.job?.mode === "hold" && this.job.chunks.length) this.finish();
+  }
+
+  private click(freq: number) {
+    const ctx = this.ctx!, o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = freq; g.gain.setValueAtTime(0.05, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.07);
+    o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.08);
+  }
+
+  private finish() {
+    const j = this.job; if (!j) return;
+    this.job = null; j.onLevel?.(0);
+    const rate = this.ctx!.sampleRate, total = j.chunks.reduce((n, c) => n + c.length, 0);
     const pcm = new Float32Array(total); let o = 0;
-    for (const c of this.chunks) { pcm.set(c, o); o += c.length; }
-    const r = this.resolve; this.resolve = null;
-    r?.(total < rate * 0.25 ? null : encodeWav(resample(pcm, rate, 16000), 16000));
+    for (const c of j.chunks) { pcm.set(c, o); o += c.length; }
+    j.resolve(total < rate * 0.3 ? null : encodeWav(resample(pcm, rate, 16000), 16000));
   }
 
-  cancel() { if (this.active) { this.chunks = []; this.finish(); } }
+  cancel() { const j = this.job; this.job = null; j?.onLevel?.(0); j?.resolve(null); }
 
-  close() { this.cancel(); this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; }
+  close() {
+    this.cancel(); this.held = false;
+    this.stream?.getTracks().forEach((t) => t.stop()); this.ctx?.close();
+    this.ctx = null; this.stream = null;
+  }
 }
 
 /** Play a WAV URL and report its loudness for the speaking animation. */
 export function play(url: string, onLevel?: Level): { done: Promise<void>; stop: () => void } {
   const a = new Audio(url);
-  let raf = 0, ctx: AudioContext | null = null;
-  const stop = () => { a.pause(); cancelAnimationFrame(raf); onLevel?.(0); ctx?.close(); };
+  let raf = 0, ctx: AudioContext | null = null, finish = () => {};
+  const stop = () => { a.pause(); cancelAnimationFrame(raf); onLevel?.(0); ctx?.close().catch(() => {}); ctx = null; finish(); };
   const done = new Promise<void>((res) => {
-    a.onended = () => { stop(); res(); };
-    a.onerror = () => { stop(); res(); };
+    finish = res;
+    a.onended = stop; a.onerror = stop;
     try {
       ctx = new AudioContext();
       const an = ctx.createAnalyser(); an.fftSize = 512;
@@ -103,7 +135,7 @@ export function play(url: string, onLevel?: Level): { done: Promise<void>; stop:
         onLevel?.(Math.min(1, Math.sqrt(s / buf.length) * 5)); raf = requestAnimationFrame(tick); };
       tick();
     } catch { /* level meter optional */ }
-    a.play().catch(() => res());
+    a.play().catch(() => stop());
   });
   return { done, stop };
 }

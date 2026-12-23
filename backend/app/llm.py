@@ -18,7 +18,6 @@ LLM_DIR = ROOT / "models" / "llm"
 MODEL_INFO = {
     "Qwen3-4B-Instruct-2507-4bit": {"label": "Qwen3 4B Instruct (balanced, default)", "speed": "fast", "thinking": False},
     "Llama-3.2-3B-Instruct-4bit": {"label": "Llama 3.2 3B (fastest)", "speed": "fastest", "thinking": False},
-    "Qwen3-8B-4bit": {"label": "Qwen3 8B (smartest, best judge, slower)", "speed": "slower", "thinking": True},
 }
 
 EXEC = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx")
