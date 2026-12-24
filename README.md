@@ -62,7 +62,7 @@ modal deploy --env main modal_deploy.py
 
 On a fresh setup, create a private `data/modal-login.json` with keys `STATION_AGENT_USERNAME`
 and `STATION_AGENT_PASSWORD`, using a long random password and file mode 0600. Create the Modal Secret
-once. Sign in at the HTTPS URL printed by the deployment using those values. The default GPU is L4.
+once. The Cloudflare Worker uses these credentials to access the Modal origin. The default GPU is L4.
 To seed a new cloud deployment with existing preferences, run
 `modal volume put --env main station-agent-trainer-state data/settings.json /settings.json` before opening the site.
 To deploy to a T4 instead, run `STATION_AGENT_GPU=T4 modal deploy --env main modal_deploy.py`.
@@ -74,7 +74,9 @@ an OAuth client with Modal, use the authenticated Modal CLI commands above.
 ## Host the frontend on Cloudflare
 
 The Worker serves the Vite build and forwards same-origin API requests to the Modal HTTPS origin.
-The website and API use the trainer login above. Microphone audio is sent to Modal for transcription.
+The Cloudflare site is public and opens without a password. The Worker authenticates to Modal using
+its secrets, and the direct Modal URL still requires authentication. Microphone audio is sent to
+Modal for transcription.
 The Worker does not cache trainer responses.
 
 ```bash
