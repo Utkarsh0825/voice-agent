@@ -9,7 +9,7 @@ import time
 import uuid
 
 from . import live, personas, prompts, scenarios
-from .llm import ENGINE, STATE_DIR
+from .llm import ENGINE, MODAL_APP, STATE_DIR
 
 SETTINGS = {"model": "Qwen3-4B-Instruct-2507-4bit", "difficulty": "normal", "length": "normal", "talk_mode": "auto",
             "pause_ms": 900, "booth_monitor": True, "voice_speed": 1.0, "show_steps": False,
@@ -92,6 +92,7 @@ def track(sess: dict, agent_text: str) -> list[str]:
         return []
     last = sess["turns"][-1]["text"]
     new = []
+    checks = []
     for c in pending:
         keywords = c.get("keywords") or []
         if has_word([k for k in keywords if k in STRONG], agent_text):
@@ -99,10 +100,18 @@ def track(sess: dict, agent_text: str) -> list[str]:
             continue
         if keywords and not has_word(keywords, agent_text):
             continue
-        out = ENGINE.generate(SETTINGS["model"], [{"role": "user", "content": prompts.tracker(last, agent_text, c["text"])}],
-                              max_tokens=3, temp=0.0, cache_key=f"{sess['id']}-track")["text"]
-        if out.strip().upper().startswith("YES"):
-            new.append(c["id"])
+        checks.append((c["id"], prompts.tracker(last, agent_text, c["text"])))
+    if checks:
+        mid = SETTINGS["model"]
+        if MODAL_APP:
+            answers = ENGINE.check_steps(mid, [prompt for _, prompt in checks])
+        else:
+            answers = [
+                ENGINE.generate(mid, [{"role": "user", "content": prompt}], max_tokens=3, temp=0.0,
+                                cache_key=f"{sess['id']}-track")["text"]
+                for _, prompt in checks
+            ]
+        new.extend(cid for (cid, _), answer in zip(checks, answers) if answer.strip().upper().startswith("YES"))
     sess["done"].update(new)
     return new
 

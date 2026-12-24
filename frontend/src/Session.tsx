@@ -15,7 +15,7 @@ export default function Session({ scenarioId, hosted, settings, onExit, onNext }
   const [typed, setTyped] = useState("");
   const [waitSeconds, setWaitSeconds] = useState(0);
   const bottom = useRef<HTMLDivElement>(null);
-  const conv = useConversation(settings, doReview);
+  const conv = useConversation(settings, doReview, hosted);
   const started = useRef(false);
 
   useEffect(() => {

@@ -41,7 +41,9 @@ support, not official NYCT procedure.
 
 ## Deploy to Modal
 
-The existing web app runs on a CPU container with Whisper large-v3-turbo and Kokoro-82M.
+The web app runs on a CPU container with Kokoro-82M and a Whisper fallback. During a hosted session,
+CUDA Whisper large-v3-turbo uses the same GPU as the conversation model. Hosted voice turns use one
+request for transcription, reply generation and playback audio.
 Llama 3.2 3B Instruct and Qwen3-4B-Instruct-2507 run on a separate CUDA worker using Q4_K_M GGUFs
 and llama.cpp. Change models in Settings. The worker loads one model at a time.
 The GPU starts when you open a role-play and can scale to zero after 60 seconds without requests.

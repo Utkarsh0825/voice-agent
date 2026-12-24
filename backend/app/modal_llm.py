@@ -14,6 +14,13 @@ class ModalEngine:
         self.ensure([mid])
         return self.worker.generate.remote(mid, messages, max_tokens, temp)
 
+    def transcribe(self, wav: bytes) -> dict:
+        return self.worker.transcribe.remote(wav)
+
+    def check_steps(self, mid: str, prompts: list[str]) -> list[str]:
+        self.ensure([mid])
+        return self.worker.check_steps.remote(mid, prompts)
+
     def prewarm(self, mid: str) -> None:
         self.ensure([mid])
         self.worker.prewarm.remote(mid)

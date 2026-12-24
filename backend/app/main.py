@@ -5,6 +5,7 @@ import asyncio
 import collections
 import logging
 import uuid
+from base64 import b64encode
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -49,16 +50,18 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Station Agent Trainer", lifespan=lifespan, docs_url="/api/docs")
 
 
-async def _voice(text: str, voice: str, speed: float, gender: str) -> dict:
+async def _voice(text: str, voice: str, speed: float, gender: str, *, inline: bool = False) -> dict:
     if not text:
         return {}
     wav, meta = await asyncio.to_thread(TTS_ENGINE.synth, text, voice, speed, gender)
-    return {"audio": _store_audio(wav), "tts": meta}
+    audio = f"data:audio/wav;base64,{b64encode(wav).decode('ascii')}" if inline else _store_audio(wav)
+    return {"audio": audio, "tts": meta}
 
 
-async def _say(sess: dict, turn: dict) -> dict:
+async def _say(sess: dict, turn: dict, *, inline: bool = False) -> dict:
     p = sess["persona"]
-    return turn | await _voice(turn["text"], p["voice"], p["speed"] * session.SETTINGS["voice_speed"], p["gender"])
+    return turn | await _voice(turn["text"], p["voice"], p["speed"] * session.SETTINGS["voice_speed"], p["gender"],
+                               inline=inline)
 
 
 def _need(sid: str) -> dict:
@@ -141,17 +144,33 @@ async def start(body: dict):
             "turn": opening, "steps": session.steps(sess)}
 
 
+async def _reply(sid: str, sess: dict, text: str, *, inline: bool = False) -> dict:
+    try:
+        turn = await asyncio.to_thread(session.agent_reply, sid, text)
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+    return {"turn": await _say(sess, turn, inline=inline), "steps": session.steps(sess)}
+
+
 @app.post("/api/session/{sid}/reply")
 async def reply(sid: str, body: dict):
     sess = _need(sid)
     text = (body.get("text") or "").strip()
     if not text:
         raise HTTPException(400, "empty reply")
-    try:
-        turn = await asyncio.to_thread(session.agent_reply, sid, text)
-    except ValueError as e:
-        raise HTTPException(409, str(e)) from e
-    return {"turn": await _say(sess, turn), "steps": session.steps(sess)}
+    return await _reply(sid, sess, text)
+
+
+@app.post("/api/session/{sid}/voice-reply")
+async def voice_reply(sid: str, file: UploadFile = File(...)):
+    sess = _need(sid)
+    if sess["ended"]:
+        raise HTTPException(409, "Conversation already ended")
+    result = await _transcribe(await file.read())
+    text = result["text"].strip()
+    if not text:
+        return {"text": "", "turn": None, "stt": result}
+    return {"text": text, "stt": result} | await _reply(sid, sess, text, inline=True)
 
 
 @app.post("/api/session/{sid}/review")
@@ -160,12 +179,20 @@ async def review(sid: str):
     return await asyncio.to_thread(session.review, sid)
 
 
-@app.post("/api/stt")
-async def stt(file: UploadFile = File(...)):
-    data = await file.read()
+async def _transcribe(data: bytes) -> dict:
     if len(data) < 2000:
         return {"text": ""}
+    if MODAL_APP:
+        try:
+            return await asyncio.to_thread(ENGINE.transcribe, data)
+        except Exception:
+            LOG.exception("CUDA transcription failed; trying CPU Whisper")
     return await asyncio.to_thread(STT_ENGINE.transcribe, data)
+
+
+@app.post("/api/stt")
+async def stt(file: UploadFile = File(...)):
+    return await _transcribe(await file.read())
 
 
 @app.get("/api/audio/{name}")

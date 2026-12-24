@@ -1,6 +1,6 @@
 // One always-open microphone. Hands-free: detects speech and ends the turn on a short pause.
 // Booth mode: captures only while the talk button is held, optionally amplified like a booth speaker.
-// Audio goes to the trainer backend (whisper.cpp) as 16 kHz WAV.
+// Audio goes to the trainer backend as 16 kHz WAV.
 
 export type Level = (v: number) => void;
 export type ListenOpts = { mode: "auto" | "hold"; pauseMs: number; onLevel?: Level; idleMs?: number };
@@ -37,6 +37,8 @@ export class Mic {
   private pre: Float32Array[] = [];
   private noise = 0.006;
   private held = false;
+
+  constructor(private readonly trimTrailingPause = false) {}
 
   async open() {
     if (this.ctx) { await this.ctx.resume(); return; }
@@ -106,7 +108,10 @@ export class Mic {
     const rate = this.ctx!.sampleRate, total = j.chunks.reduce((n, c) => n + c.length, 0);
     const pcm = new Float32Array(total); let o = 0;
     for (const c of j.chunks) { pcm.set(c, o); o += c.length; }
-    j.resolve(total < rate * 0.3 ? null : encodeWav(resample(pcm, rate, 16000), 16000));
+    // Keep a small tail for soft syllables and skip uploading most of the pause that ended the turn.
+    const trimMs = this.trimTrailingPause && j.mode === "auto" ? Math.max(0, j.silence - 240) : 0;
+    const length = total - Math.floor(rate * trimMs / 1000);
+    j.resolve(length < rate * 0.3 ? null : encodeWav(resample(pcm.subarray(0, length), rate, 16000), 16000));
   }
 
   cancel() { const j = this.job; this.job = null; j?.onLevel?.(0); j?.resolve(null); }

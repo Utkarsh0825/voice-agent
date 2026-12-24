@@ -16,6 +16,7 @@ GGUF = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
 LLAMA_GGUF = "Llama-3.2-3B-Instruct-Q4_K_M.gguf"
 MODELS = {"Qwen3-4B-Instruct-2507-4bit": GGUF, "Llama-3.2-3B-Instruct-4bit": LLAMA_GGUF}
 WHISPER = "ggml-large-v3-turbo-q5_0.bin"
+CUDA_WHISPER_DIR = "/weights/whisper-large-v3-turbo"
 
 
 def download_qwen():
@@ -33,6 +34,15 @@ def download_llama():
     hf_hub_download(
         "bartowski/Llama-3.2-3B-Instruct-GGUF", LLAMA_GGUF,
         revision="5ab33fa94d1d04e903623ae72c95d1696f09f9e8", local_dir="/weights",
+    )
+
+
+def download_cuda_whisper():
+    from huggingface_hub import snapshot_download
+
+    snapshot_download(
+        "mobiuslabsgmbh/faster-whisper-large-v3-turbo", revision="0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf",
+        allow_patterns=["model.bin", "*.json"], local_dir=CUDA_WHISPER_DIR,
     )
 
 
@@ -61,7 +71,14 @@ gpu_image = (
     .pip_install("huggingface-hub==0.34.4", "httpx==0.28.1")
     .run_function(download_qwen, timeout=900)
     .run_function(download_llama, timeout=900)
-    .env({"STATION_AGENT_GPU": GPU})
+    .pip_install("faster-whisper==1.2.1", "ctranslate2==4.6.2", "nvidia-cudnn-cu12==9.8.0.87")
+    .run_function(download_cuda_whisper, timeout=900)
+    .env({
+        "STATION_AGENT_GPU": GPU,
+        "LD_LIBRARY_PATH": "/usr/local/lib/python3.11/site-packages/nvidia/cudnn/lib:"
+        "/usr/local/lib/python3.11/site-packages/nvidia/cublas/lib:"
+        "/usr/local/cuda/lib64:/usr/local/nvidia/lib:/usr/local/nvidia/lib64:/app",
+    })
 )
 
 web_image = (
@@ -121,6 +138,7 @@ class Inference:
 
         self.server = None
         self.model_id = None
+        self.whisper = None
         self.http = httpx.Client(base_url="http://127.0.0.1:8080", timeout=110, trust_env=False)
 
     def load(self, model_id: str):
@@ -171,12 +189,45 @@ class Inference:
         self.stop_server()
         self.http.close()
 
+    def load_whisper(self):
+        from faster_whisper import WhisperModel
+
+        if self.whisper is None:
+            self.whisper = WhisperModel(CUDA_WHISPER_DIR, device="cuda", compute_type="float16", cpu_threads=2)
+        return self.whisper
+
     @modal.method()
     def prewarm(self, model_id: str) -> None:
+        import logging
+
         self.load(model_id)
+        try:
+            self.load_whisper()
+        except Exception:
+            logging.exception("CUDA Whisper could not warm up; CPU transcription is available")
+
+    @modal.method()
+    def transcribe(self, wav: bytes) -> dict:
+        import io
+        import time
+
+        model = self.load_whisper()
+        started = time.monotonic()
+        segments, _ = model.transcribe(io.BytesIO(wav), language="en", beam_size=1, temperature=0,
+                                       condition_on_previous_text=False, without_timestamps=True, vad_filter=True)
+        text = " ".join(segment.text.strip() for segment in segments).strip()
+        return {"text": text, "ms": round((time.monotonic() - started) * 1000), "model": "whisper-large-v3-turbo-cuda"}
 
     @modal.method()
     def generate(self, model_id: str, messages: list[dict], max_tokens: int, temp: float) -> dict:
+        return self.complete(model_id, messages, max_tokens, temp)
+
+    @modal.method()
+    def check_steps(self, model_id: str, prompts: list[str]) -> list[str]:
+        return [self.complete(model_id, [{"role": "user", "content": p}], 3, 0.0)["text"]
+                for p in prompts]
+
+    def complete(self, model_id: str, messages: list[dict], max_tokens: int, temp: float) -> dict:
         import time
 
         self.load(model_id)
