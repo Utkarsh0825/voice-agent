@@ -213,8 +213,12 @@ class Inference:
 
         model = self.load_whisper()
         started = time.monotonic()
-        segments, _ = model.transcribe(io.BytesIO(wav), language="en", beam_size=1, temperature=0,
-                                       condition_on_previous_text=False, without_timestamps=True, vad_filter=True)
+        segments, _ = model.transcribe(
+            io.BytesIO(wav), language="en", beam_size=1, temperature=(0.0, 0.2), repetition_penalty=1.07,
+            no_repeat_ngram_size=5, max_new_tokens=120, condition_on_previous_text=False,
+            without_timestamps=True, vad_filter=True,
+            vad_parameters={"min_silence_duration_ms": 350, "speech_pad_ms": 250},
+        )
         text = " ".join(segment.text.strip() for segment in segments).strip()
         return {"text": text, "ms": round((time.monotonic() - started) * 1000), "model": "whisper-large-v3-turbo-cuda"}
 

@@ -85,7 +85,7 @@ export default function Session({ scenarioId, hosted, settings, onExit, onNext }
                 <input className="input" placeholder="Microphone blocked — allow it in the browser, or type here and press Return" value={typed} onChange={(e) => setTyped(e.target.value)} />
               </form>)
             : settings.talk_mode === "hold" ? <BoothButton phase={conv.phase} level={conv.micLevel} onHold={conv.hold} />
-            : <Status phase={conv.phase} level={conv.micLevel} icon={<Mic size={16} />} />}
+            : <Status phase={conv.phase} level={conv.micLevel} onSend={hosted ? conv.sendNow : undefined} icon={<Mic size={16} />} />}
         </div>
       </div>
       {side && <div className="hidden w-80 shrink-0 space-y-3 overflow-auto pb-6 lg:block">

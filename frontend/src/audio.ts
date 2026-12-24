@@ -3,7 +3,7 @@
 // Audio goes to the trainer backend as 16 kHz WAV.
 
 export type Level = (v: number) => void;
-export type ListenOpts = { mode: "auto" | "hold"; pauseMs: number; onLevel?: Level; idleMs?: number };
+export type ListenOpts = { mode: "auto" | "hold"; pauseMs: number; onLevel?: Level; onSpeech?: (active: boolean) => void; idleMs?: number };
 
 function encodeWav(samples: Float32Array, rate: number) {
   const buf = new ArrayBuffer(44 + samples.length * 2), v = new DataView(buf);
@@ -26,7 +26,7 @@ function resample(input: Float32Array, from: number, to: number) {
   return out;
 }
 
-type Job = ListenOpts & { resolve: (b: Blob | null) => void; chunks: Float32Array[]; speaking: boolean; silence: number; spoken: number; waited: number };
+type Job = ListenOpts & { resolve: (b: Blob | null) => void; chunks: Float32Array[]; speaking: boolean; silence: number; spoken: number; waited: number; captured: number; onset: number; peak: number };
 
 export class Mic {
   private ctx: AudioContext | null = null;
@@ -38,14 +38,14 @@ export class Mic {
   private noise = 0.006;
   private held = false;
 
-  constructor(private readonly trimTrailingPause = false) {}
+  constructor(private readonly hosted = false) {}
 
   async open() {
     if (this.ctx) { await this.ctx.resume(); return; }
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     const ctx = (this.ctx = new AudioContext());
     this.src = ctx.createMediaStreamSource(this.stream);
-    const proc = ctx.createScriptProcessor(2048, 1, 1);
+    const proc = ctx.createScriptProcessor(this.hosted ? 1024 : 2048, 1, 1);
     proc.onaudioprocess = (e) => this.frame(e.inputBuffer.getChannelData(0));
     this.src.connect(proc); proc.connect(ctx.destination);
     // booth speaker chain: narrow band like a PA, silent until the button is held
@@ -57,34 +57,58 @@ export class Mic {
 
   private frame(d: Float32Array) {
     const j = this.job;
+    if (!j) return;
+    const rate = this.ctx!.sampleRate;
     let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
-    const rms = Math.sqrt(s / d.length), ms = (d.length / this.ctx!.sampleRate) * 1000;
+    const rms = Math.sqrt(s / d.length), ms = (d.length / rate) * 1000;
     const copy = new Float32Array(d);
     const thr = Math.max(0.012, this.noise * 3);
-    if (!j) return;
     j.onLevel?.(Math.min(1, rms * 12));
     if (j.mode === "hold") { if (this.held) j.chunks.push(copy); return; }
     if (!j.speaking) {
-      if (rms > thr) { j.speaking = true; j.chunks.push(...this.pre, copy); j.spoken = ms; }   // pre-roll keeps the first syllable
-      else {
-        this.noise = this.noise * 0.95 + rms * 0.05;
-        this.pre.push(copy); if (this.pre.length > 7) this.pre.shift();
+      j.onset = rms > thr ? j.onset + ms : 0;
+      if (j.onset >= (this.hosted ? 35 : ms)) {
+        j.speaking = true;
+        j.chunks.push(...this.pre, copy);   // keep the first syllable
+        j.captured = (this.pre.length + 1) * ms;
+        j.spoken = j.onset;
+        j.peak = rms;
+        j.onSpeech?.(true);
+      } else {
+        if (!j.onset) this.noise = this.noise * 0.95 + rms * 0.05;
+        this.pre.push(copy);
+        if (this.pre.length > (this.hosted ? Math.ceil(200 / ms) : 7)) this.pre.shift();
         j.waited += ms; if (j.idleMs && j.waited > j.idleMs) this.finish();
       }
       return;
     }
+    j.captured += ms;
     j.chunks.push(copy);
-    if (rms > thr) { j.silence = 0; j.spoken += ms; } else j.silence += ms;
-    if (j.silence > j.pauseMs || j.spoken + j.silence > 30000) {
-      if (j.spoken < 250) { j.speaking = false; j.chunks = []; j.silence = 0; j.spoken = 0; }   // a cough or a click
-      else this.finish();
+    // A quiet tail should count as a pause even when mic gain keeps room noise above the onset threshold.
+    j.peak = Math.max(rms, j.peak * Math.exp(-ms / 1500));
+    const continuing = this.hosted ? Math.max(thr, j.peak * 0.14) : thr;
+    if (rms > continuing) { j.silence = 0; j.spoken += ms; } else j.silence += ms;
+    if (j.silence > j.pauseMs || j.captured >= 30000) {
+      if (j.spoken < (this.hosted ? 150 : 250)) {
+        j.speaking = false; j.chunks = []; j.silence = 0; j.spoken = 0; j.onset = 0;
+        this.pre = [];
+        j.onSpeech?.(false);
+      } else this.finish();
     }
   }
 
   listen(opts: ListenOpts): Promise<Blob | null> {
     this.cancel();
     this.pre = [];
-    return new Promise((resolve) => { this.job = { ...opts, resolve, chunks: [], speaking: false, silence: 0, spoken: 0, waited: 0 }; });
+    return new Promise((resolve) => {
+      this.job = { ...opts, resolve, chunks: [], speaking: false, silence: 0, spoken: 0, waited: 0,
+        captured: 0, onset: 0, peak: 0 };
+    });
+  }
+
+  sendNow() {
+    const j = this.job;
+    if (j?.mode === "auto" && j.speaking && j.captured >= 300) this.finish();
   }
 
   /** Booth button. Releasing sends what was said. */
@@ -109,7 +133,7 @@ export class Mic {
     const pcm = new Float32Array(total); let o = 0;
     for (const c of j.chunks) { pcm.set(c, o); o += c.length; }
     // Keep a small tail for soft syllables and skip uploading most of the pause that ended the turn.
-    const trimMs = this.trimTrailingPause && j.mode === "auto" ? Math.max(0, j.silence - 240) : 0;
+    const trimMs = this.hosted && j.mode === "auto" ? Math.max(0, j.silence - 240) : 0;
     const length = total - Math.floor(rate * trimMs / 1000);
     j.resolve(length < rate * 0.3 ? null : encodeWav(resample(pcm.subarray(0, length), rate, 16000), 16000));
   }

@@ -3,9 +3,46 @@ import { api, type J } from "./api";
 import { Mic, play, transcribe } from "./audio";
 
 export type Turn = { role: "customer" | "agent"; text: string; audio?: string };
-export type Phase = "thinking" | "speaking" | "listening" | "ended";
+export type Phase = "thinking" | "transcribing" | "recording" | "speaking" | "listening" | "ended";
 
 const IDLE_MS = 90_000;   // walk-away protection: nothing said for 90 s ends the conversation
+
+
+type VoiceEvent =
+  | { type: "transcript"; text: string; retry: boolean }
+  | { type: "reply"; turn: Turn & { ended: boolean }; steps: J[] }
+  | { type: "error"; detail: string };
+
+async function* voiceEvents(id: string, wav: Blob, signal: AbortSignal): AsyncGenerator<VoiceEvent> {
+  const form = new FormData();
+  form.append("file", wav, "agent.wav");
+  const response = await fetch(`/api/session/${id}/voice-reply`, {
+    method: "POST", body: form, headers: { Accept: "application/x-ndjson" }, signal,
+  });
+  if (!response.ok || !response.body) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.detail || "Voice reply failed");
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      pending += decoder.decode(value, { stream: !done });
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines) if (line) yield JSON.parse(line);
+      if (done) {
+        if (pending) yield JSON.parse(pending);
+        break;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 /** Fully automatic loop: customer speaks → mic listens → you talk → customer replies … until it resolves. */
 export function useConversation(settings: J, onEnded: () => void, hosted: boolean) {
@@ -20,12 +57,14 @@ export function useConversation(settings: J, onEnded: () => void, hosted: boolea
   const mic = useRef(new Mic(hosted));
   const player = useRef<{ stop: () => void } | null>(null);
   const over = useRef(false);
+  const voiceRequest = useRef<AbortController | null>(null);
   const s = useRef(settings); s.current = settings;
   const cb = useRef(onEnded); cb.current = onEnded;
 
   const end = useCallback(() => {
     if (over.current) return;
-    over.current = true; mic.current.close(); player.current?.stop(); setPhase("ended"); cb.current();
+    over.current = true; voiceRequest.current?.abort(); mic.current.close(); player.current?.stop();
+    setPhase("ended"); cb.current();
   }, []);
 
   const send = useCallback(async (text: string) => {
@@ -46,22 +85,41 @@ export function useConversation(settings: J, onEnded: () => void, hosted: boolea
     setPhase("listening");
     try { await mic.current.open(); } catch { setMicError(true); return; }
     const mode = s.current.talk_mode;
-    const wav = await mic.current.listen({ mode, pauseMs: s.current.pause_ms, onLevel: setMicLevel, idleMs: IDLE_MS });
+    const pauseMs = hosted && s.current.pause_ms === 600 ? 450 : s.current.pause_ms;
+    const wav = await mic.current.listen({
+      mode, pauseMs, onLevel: setMicLevel, idleMs: IDLE_MS,
+      onSpeech: hosted ? (active) => setPhase(active ? "recording" : "listening") : undefined,
+    });
     if (over.current) return;
-    if (!wav) { if (mode === "auto" && document.visibilityState) end(); return; }
-    setPhase("thinking");
+    if (!wav) { if (mode === "auto") end(); return; }
+    setPhase(hosted ? "transcribing" : "thinking");
+    setError(null);
     try {
       if (hosted && sid.current) {
-        const form = new FormData();
-        form.append("file", wav, "agent.wav");
-        const response = await fetch(`/api/session/${sid.current}/voice-reply`, { method: "POST", body: form });
-        const turn = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(turn.detail || "Voice reply failed");
-        if (over.current) return;
-        if (!turn.text.trim()) return listen();
-        setTurns((t) => [...t, { role: "agent", text: turn.text }, turn.turn]);
-        setSteps(turn.steps);
-        await speak(turn.turn, turn.turn.ended);
+        const controller = new AbortController();
+        voiceRequest.current = controller;
+        let replied = false;
+        try {
+          for await (const event of voiceEvents(sid.current, wav, controller.signal)) {
+            if (over.current) return;
+            if (event.type === "error") throw new Error(event.detail);
+            if (event.type === "transcript") {
+              if (event.retry) setError("I couldn’t hear that clearly. Please say it again.");
+              if (event.text) {
+                setTurns((t) => [...t, { role: "agent", text: event.text }]);
+                setPhase("thinking");
+              }
+            } else {
+              setTurns((t) => [...t, event.turn]);
+              setSteps(event.steps);
+              replied = true;
+              await speak(event.turn, event.turn.ended);
+            }
+          }
+        } finally {
+          if (voiceRequest.current === controller) voiceRequest.current = null;
+        }
+        if (!replied) listen();
       } else {
         const text = await transcribe(wav);
         if (!text.trim()) return listen();
@@ -82,10 +140,11 @@ export function useConversation(settings: J, onEnded: () => void, hosted: boolea
     await speak(first);
   }, [speak]);
 
+  const sendNow = useCallback(() => mic.current.sendNow(), []);
   const hold = useCallback((down: boolean) => mic.current.hold(down, s.current.booth_monitor), []);
 
   // leaving the screen: stop quietly, without opening a review
-  useEffect(() => () => { over.current = true; mic.current.close(); player.current?.stop(); }, []);
+  useEffect(() => () => { over.current = true; voiceRequest.current?.abort(); mic.current.close(); player.current?.stop(); }, []);
 
-  return { turns, steps, phase, level, micLevel, micError, error, sid, begin, send, end, hold };
+  return { turns, steps, phase, level, micLevel, micError, error, sid, begin, send, sendNow, end, hold };
 }

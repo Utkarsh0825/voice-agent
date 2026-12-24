@@ -3,17 +3,18 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import json
 import logging
 import uuid
 from base64 import b64encode
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from . import live, personas, scenarios, session
 from .llm import ENGINE, MODAL_APP, installed
-from .stt import STT_ENGINE
+from .stt import STT_ENGINE, is_repetition_loop
 from .tts import TTS_ENGINE
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -162,15 +163,31 @@ async def reply(sid: str, body: dict):
 
 
 @app.post("/api/session/{sid}/voice-reply")
-async def voice_reply(sid: str, file: UploadFile = File(...)):
+async def voice_reply(sid: str, request: Request, file: UploadFile = File(...)):
     sess = _need(sid)
     if sess["ended"]:
         raise HTTPException(409, "Conversation already ended")
     result = await _transcribe(await file.read())
     text = result["text"].strip()
-    if not text:
-        return {"text": "", "turn": None, "stt": result}
-    return {"text": text, "stt": result} | await _reply(sid, sess, text, inline=True)
+    if "application/x-ndjson" not in request.headers.get("accept", ""):
+        if not text:
+            return {"text": "", "turn": None, "stt": result}
+        return {"text": text, "stt": result} | await _reply(sid, sess, text, inline=True)
+
+    async def events():
+        yield json.dumps({"type": "transcript", "text": text, "retry": result.get("retry", False)}) + "\n"
+        if not text:
+            return
+        try:
+            reply = await _reply(sid, sess, text, inline=True)
+            yield json.dumps({"type": "reply"} | reply) + "\n"
+        except HTTPException as error:
+            yield json.dumps({"type": "error", "detail": error.detail}) + "\n"
+        except Exception:
+            LOG.exception("Voice reply failed after transcription")
+            yield json.dumps({"type": "error", "detail": "The customer could not reply. Please try again."}) + "\n"
+
+    return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/session/{sid}/review")
@@ -182,12 +199,16 @@ async def review(sid: str):
 async def _transcribe(data: bytes) -> dict:
     if len(data) < 2000:
         return {"text": ""}
-    if MODAL_APP:
-        try:
-            return await asyncio.to_thread(ENGINE.transcribe, data)
-        except Exception:
-            LOG.exception("CUDA transcription failed; trying CPU Whisper")
-    return await asyncio.to_thread(STT_ENGINE.transcribe, data)
+    try:
+        result = await asyncio.to_thread(ENGINE.transcribe if MODAL_APP else STT_ENGINE.transcribe, data)
+    except Exception:
+        if not MODAL_APP:
+            raise
+        LOG.exception("CUDA transcription failed; trying CPU Whisper")
+        result = await asyncio.to_thread(STT_ENGINE.transcribe, data)
+    if MODAL_APP and is_repetition_loop(result["text"]):
+        return result | {"text": "", "retry": True}
+    return result
 
 
 @app.post("/api/stt")

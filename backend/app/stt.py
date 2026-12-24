@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import re
 import shutil
 import socket
 import subprocess
@@ -17,6 +18,21 @@ from .llm import MODAL_APP, ROOT
 MODELS = [ROOT / "models" / "whisper" / "ggml-large-v3-turbo-q5_0.bin",
           ROOT.parent / "SignalAi" / "models" / "whisper" / "ggml-base.en.bin"]
 PORT = 8179
+
+
+def is_repetition_loop(text: str) -> bool:
+    """Reject filler phrases repeated by the decoder, while allowing ordinary repeated words."""
+    words = re.findall(r"[\w]+(?:['’][\w]+)?", text.lower())
+    for start in range(len(words)):
+        for size in range(1, min(8, (len(words) - start) // 4) + 1):
+            phrase = words[start:start + size]
+            end = start + size
+            while words[end:end + size] == phrase:
+                end += size
+            repeats = (end - start) // size
+            if repeats >= 6 or (repeats >= 4 and end - start >= max(8, len(words) // 2)):
+                return True
+    return False
 
 
 class STT:

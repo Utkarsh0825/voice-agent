@@ -16,15 +16,22 @@ export function Avatar({ name, initials, level, speaking, size = 120 }: { name: 
   );
 }
 
-const LABEL: Record<Phase, string> = { thinking: "One moment…", speaking: "Customer is talking", listening: "Listening — just speak", ended: "Conversation ended" };
+const LABEL: Record<Phase, string> = {
+  transcribing: "Recognizing your speech…", thinking: "Customer is replying…",
+  recording: "Recording your voice", speaking: "Customer is talking",
+  listening: "Listening — just speak", ended: "Conversation ended",
+};
 
-export function Status({ phase, level, icon }: { phase: Phase; level: number; icon: ReactNode }) {
-  const on = phase === "listening";
+export function Status({ phase, level, icon, onSend }: {
+  phase: Phase; level: number; icon: ReactNode; onSend?: () => void;
+}) {
+  const on = phase === "listening" || phase === "recording";
   return (
-    <div className="panel flex items-center justify-center gap-3 py-4 text-sm">
-      <span className="grid h-9 w-9 place-items-center rounded-full text-white transition" style={{ background: on ? "#d70015" : "var(--muted)",
+    <div className="panel flex items-center justify-center gap-3 px-3 py-4 text-sm">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-white transition" style={{ background: on ? "#d70015" : "var(--muted)",
         boxShadow: on ? `0 0 0 ${3 + level * 16}px rgba(215,0,21,.16)` : undefined }}>{icon}</span>
-      {LABEL[phase]}
+      <span role="status">{LABEL[phase]}</span>
+      {phase === "recording" && onSend && <button type="button" className="btn btn-soft shrink-0" onClick={onSend}>Send now</button>}
     </div>
   );
 }
