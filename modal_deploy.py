@@ -139,6 +139,7 @@ class Inference:
         self.server = None
         self.model_id = None
         self.whisper = None
+        self.whisper_warmed = False
         self.http = httpx.Client(base_url="http://127.0.0.1:8080", timeout=110, trust_env=False)
 
     def load(self, model_id: str):
@@ -201,8 +202,22 @@ class Inference:
         import logging
 
         self.load(model_id)
+        if self.whisper_warmed:
+            return
         try:
+            import numpy as np
+            from faster_whisper.vad import get_vad_model
+
             self.load_whisper()
+            get_vad_model()
+            # Initialize CUDA's encoder and decoder on silence before the microphone is needed.
+            segments, _ = self.whisper.transcribe(
+                np.zeros(16000, dtype=np.float32), language="en", beam_size=1, temperature=0,
+                max_new_tokens=1, without_timestamps=True, vad_filter=False,
+            )
+            for _ in segments:
+                pass
+            self.whisper_warmed = True
         except Exception:
             logging.exception("CUDA Whisper could not warm up; CPU transcription is available")
 
