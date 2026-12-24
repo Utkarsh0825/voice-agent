@@ -1,6 +1,6 @@
 // One always-open microphone. Hands-free: detects speech and ends the turn on a short pause.
 // Booth mode: captures only while the talk button is held, optionally amplified like a booth speaker.
-// Audio goes only to the local backend (whisper.cpp) as 16 kHz WAV.
+// Audio goes to the trainer backend (whisper.cpp) as 16 kHz WAV.
 
 export type Level = (v: number) => void;
 export type ListenOpts = { mode: "auto" | "hold"; pauseMs: number; onLevel?: Level; idleMs?: number };

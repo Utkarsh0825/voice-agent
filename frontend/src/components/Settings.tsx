@@ -40,7 +40,11 @@ export default function Settings({ meta, onClose, onSaved }: { meta: J; onClose:
         <div className="panel mb-4 px-4">
           <Row title="Model">{pick("model", meta.models.map((m: J) => [m.id, m.id.startsWith("Qwen") ? "Qwen3 4B (best)" : "Llama 3.2 3B (fast)"]))}</Row>
         </div>
-        <div className="text-xs leading-relaxed muted">Everything runs on this Mac. Conversations are kept in memory only and disappear when the app closes. Only live MTA feeds use the internet.</div>
+        <div className="text-xs leading-relaxed muted">
+          {meta.runtime === "modal"
+            ? "This trainer sends microphone audio to its Modal backend for transcription. Conversations are kept in memory for the session."
+            : "The trainer runs on this Mac. Conversations are kept in memory and disappear when the app closes. Only live MTA feeds use the internet."}
+        </div>
       </div>
     </div>
   );

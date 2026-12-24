@@ -11,9 +11,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[2]
+from .llm import MODAL_APP, ROOT, STATE_DIR
 
 L = {  # reference links
     "alerts": ("Service alerts", "https://www.mta.info/alerts"),
@@ -373,7 +371,7 @@ def _build(d: dict, custom: bool) -> dict:
 
 
 PACK_FILE = ROOT / "config" / "daily_scenarios.json"
-CUSTOM_FILE = ROOT / "config" / "my_scenarios.json"
+CUSTOM_FILE = (STATE_DIR if MODAL_APP else ROOT / "config") / "my_scenarios.json"
 
 
 def _read(path) -> list[dict]:

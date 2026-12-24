@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronLeft, Circle, Mic, Square } from "lucide-react";
+import { Check, ChevronLeft, Circle, LoaderCircle, Mic, Square } from "lucide-react";
 import { api, type J } from "./api";
 import { useConversation } from "./useConversation";
 import { Avatar, BoothButton, Status } from "./components/Voice";
@@ -7,12 +7,13 @@ import StationPanel from "./components/StationPanel";
 import Review from "./components/Review";
 import { ScIcon } from "./components/Icons";
 
-export default function Session({ scenarioId, settings, onExit, onNext }: { scenarioId?: string; settings: J; onExit: () => void; onNext: (id?: string) => void }) {
+export default function Session({ scenarioId, hosted, settings, onExit, onNext }: { scenarioId?: string; hosted: boolean; settings: J; onExit: () => void; onNext: (id?: string) => void }) {
   const [info, setInfo] = useState<J | null>(null);
   const [review, setReview] = useState<J | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
+  const [waitSeconds, setWaitSeconds] = useState(0);
   const bottom = useRef<HTMLDivElement>(null);
   const conv = useConversation(settings, doReview);
   const started = useRef(false);
@@ -22,6 +23,12 @@ export default function Session({ scenarioId, settings, onExit, onNext }: { scen
     api.post("/api/session/start", { scenario_id: scenarioId }).then((r) => { setInfo(r); conv.begin(r.session_id, r.turn, r.steps); })
       .catch((e) => setErr(String(e)));
   }, []);
+  useEffect(() => {
+    if (!hosted || info || err) return;
+    const startedAt = Date.now();
+    const timer = setInterval(() => setWaitSeconds(Math.floor((Date.now() - startedAt) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [hosted, info, err]);
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [conv.turns, conv.phase]);
 
   async function doReview() {
@@ -32,7 +39,19 @@ export default function Session({ scenarioId, settings, onExit, onNext }: { scen
 
   if (err) return <div className="p-10 text-center"><div className="text-[color:var(--bad)]">{err}</div><button className="btn btn-soft mt-4" onClick={onExit}>Back</button></div>;
   if (review) return <Review review={review} onAgain={() => onNext(info?.scenario.id)} onNext={() => onNext()} onHome={onExit} />;
-  if (!info) return <div className="grid h-full place-items-center"><div className="dots text-3xl muted"><span>•</span><span>•</span><span>•</span></div></div>;
+  if (!info) return (
+    <div className="grid min-h-full place-items-center px-6 py-10">
+      <section className="panel w-full max-w-sm p-7 text-center">
+        <LoaderCircle size={30} className="mx-auto mb-4 animate-spin text-[color:var(--mta)]" aria-hidden="true" />
+        <h1 className="text-xl font-semibold" role="status">{hosted ? "Getting your practice session ready" : "Starting session"}</h1>
+        {hosted && <>
+          <p className="mt-2 text-sm leading-relaxed muted">The GPU starts on demand. Your customer will speak when the model is ready.</p>
+          <p className="mt-4 text-xs tabular-nums muted">{waitSeconds} s elapsed</p>
+        </>}
+        <button className="btn btn-soft mt-5" onClick={onExit}>Back to scenarios</button>
+      </section>
+    </div>
+  );
 
   const p = info.persona, done = conv.steps.filter((x) => x.done).length;
   const side = settings.show_steps || settings.show_station_panel;

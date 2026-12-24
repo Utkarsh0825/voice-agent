@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import logging
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,12 +11,13 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from . import live, personas, scenarios, session
-from .llm import ENGINE, installed
+from .llm import ENGINE, MODAL_APP, installed
 from .stt import STT_ENGINE
 from .tts import TTS_ENGINE
 
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "frontend" / "dist"
+LOG = logging.getLogger(__name__)
 AUDIO: collections.OrderedDict[str, bytes] = collections.OrderedDict()
 
 
@@ -69,7 +71,7 @@ def _need(sid: str) -> dict:
 @app.get("/api/meta")
 def meta():
     return {"scenarios": [scenarios.public(s) for s in scenarios.everything()], "settings": session.SETTINGS,
-            "models": installed(), "stt": {"running": STT_ENGINE.running}, "live": live.status()}
+            "models": installed(), "runtime": "modal" if MODAL_APP else "local", "stt": {"running": STT_ENGINE.running}, "live": live.status()}
 
 
 @app.patch("/api/settings")
@@ -123,9 +125,20 @@ async def start(body: dict):
         sess, turn = await asyncio.to_thread(session.start, body.get("scenario_id"))
     except KeyError as e:
         raise HTTPException(404, "unknown scenario") from e
+    async def prepare_model() -> None:
+        if MODAL_APP:
+            try:
+                await asyncio.to_thread(ENGINE.prewarm, session.SETTINGS["model"])
+            except Exception as error:
+                LOG.exception("Modal model failed to become ready")
+                raise HTTPException(503, "The model could not start. Please try again.") from error
+
+    station, opening, _ = await asyncio.gather(
+        asyncio.to_thread(_panel, sess), _say(sess, turn), prepare_model(),
+    )
     return {"session_id": sess["id"], "scenario": scenarios.public(sess["scenario"]), "persona": personas.public(sess["persona"]),
-            "station": await asyncio.to_thread(_panel, sess), "live_used": sess["facts"].get("live_used"),
-            "turn": await _say(sess, turn), "steps": session.steps(sess)}
+            "station": station, "live_used": sess["facts"].get("live_used"),
+            "turn": opening, "steps": session.steps(sess)}
 
 
 @app.post("/api/session/{sid}/reply")

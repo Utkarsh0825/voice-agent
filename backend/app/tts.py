@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from .llm import EXEC, ROOT
+from .llm import EXEC, MODAL_APP, ROOT
 from .speakable import speakable
 
 KOKORO = ROOT / "models" / "tts" / "Kokoro-82M-bf16"
@@ -22,6 +22,7 @@ SAY_FALLBACK = {"female": "Samantha", "male": "Alex"}
 class TTS:
     def __init__(self) -> None:
         self.model = None
+        self.pipelines = {}
         self.error: str | None = None
         self.engine = "kokoro"
 
@@ -32,13 +33,23 @@ class TTS:
         return self.model
 
     def _kokoro(self, text: str, voice: str, speed: float) -> bytes:
-        model = self._load()
         lang = "b" if voice.startswith("b") else "a"
-        chunks = []
         sr = 24000
-        for res in model.generate(text=text, voice=voice, speed=speed, lang_code=lang, verbose=False):
-            chunks.append(np.array(res.audio, dtype=np.float32).reshape(-1))
-            sr = getattr(res, "sample_rate", sr)
+        if MODAL_APP:
+            from kokoro import KModel, KPipeline
+
+            repo = "hexgrad/Kokoro-82M"
+            if self.model is None:
+                self.model = KModel(repo_id=repo).eval()
+            if lang not in self.pipelines:
+                self.pipelines[lang] = KPipeline(lang_code=lang, repo_id=repo, model=self.model, device="cpu")
+            chunks = [np.asarray(audio, dtype=np.float32).reshape(-1)
+                      for _, _, audio in self.pipelines[lang](text, voice=voice, speed=speed)]
+        else:
+            chunks = []
+            for res in self._load().generate(text=text, voice=voice, speed=speed, lang_code=lang, verbose=False):
+                chunks.append(np.asarray(res.audio, dtype=np.float32).reshape(-1))
+                sr = getattr(res, "sample_rate", sr)
         audio = np.concatenate(chunks) if chunks else np.zeros(1, dtype=np.float32)
         buf = io.BytesIO()
         sf.write(buf, audio, sr, format="WAV", subtype="PCM_16")
@@ -55,6 +66,9 @@ class TTS:
     def synth(self, text: str, voice: str, speed: float = 1.0, gender: str = "female") -> tuple[bytes, dict]:
         text = speakable(re.sub(r"\s+", " ", text).strip())   # 911 → "nine one one", OMNY → "O M N Y", 42 St → 42nd Street
         t = time.perf_counter()
+        if MODAL_APP:
+            wav = EXEC.submit(self._kokoro, text, voice, speed).result()
+            return wav, {"engine": "kokoro", "voice": voice, "ms": round((time.perf_counter() - t) * 1000)}
         if self.error is None:
             try:
                 wav = EXEC.submit(self._kokoro, text, voice, speed).result()

@@ -9,12 +9,12 @@ import time
 import uuid
 
 from . import live, personas, prompts, scenarios
-from .llm import ENGINE, ROOT
+from .llm import ENGINE, STATE_DIR
 
 SETTINGS = {"model": "Qwen3-4B-Instruct-2507-4bit", "difficulty": "normal", "length": "normal", "talk_mode": "auto",
             "pause_ms": 900, "booth_monitor": True, "voice_speed": 1.0, "show_steps": False,
             "show_station_panel": True, "show_reference": False}
-SETTINGS_FILE = ROOT / "data" / "settings.json"
+SETTINGS_FILE = STATE_DIR / "settings.json"
 SETTINGS_FILE.parent.mkdir(exist_ok=True)
 if SETTINGS_FILE.exists():
     SETTINGS.update({k: v for k, v in json.loads(SETTINGS_FILE.read_text()).items() if k in SETTINGS})

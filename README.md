@@ -1,6 +1,6 @@
 # Station Agent Trainer
 
-Hands-free voice role-play for NYC Subway Station Agents. You are the agent at the booth; a local AI plays the
+Hands-free voice role-play for NYC Subway Station Agents. You are the agent at the booth; an AI plays the
 customer. When it ends you get coaching: what you missed, what to say instead and what to ask. No scores.
 
 ```bash
@@ -38,3 +38,51 @@ Runs on Apple Silicon (MLX). Needs `brew install whisper-cpp`, Python 3.11 (`bac
 ## Limits
 Step tracking and coaching come from a 4B model and can be wrong, including invented details. This is practice
 support, not official NYCT procedure.
+
+## Deploy to Modal
+
+The existing web app runs on a CPU container with Whisper large-v3-turbo and Kokoro-82M.
+Llama 3.2 3B Instruct and Qwen3-4B-Instruct-2507 run on a separate CUDA worker using Q4_K_M GGUFs
+and llama.cpp. Change models in Settings. The worker loads one model at a time.
+The GPU starts when you open a role-play and can scale to zero after 60 seconds without requests.
+The session starts when the model is ready. Browsing the scenario list uses only the CPU backend. The CPU container can scale
+to zero after 180 seconds, even with the trainer home page left open. Settings and custom scenarios are saved in a Modal Volume. Active conversations
+are held in the web process and end if that process restarts. The hosted trainer is intended for one user.
+
+Built with Llama. [Llama 3.2 Community License](https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct/blob/main/LICENSE).
+
+From this folder, with Python 3.11 and an authenticated Modal CLI for the target workspace:
+
+```bash
+python3.11 -m pip install modal==1.7.1
+modal setup
+modal secret create --env main --from-json data/modal-login.json station-agent-trainer-web
+modal deploy --env main modal_deploy.py
+```
+
+On a fresh setup, create a private `data/modal-login.json` with keys `STATION_AGENT_USERNAME`
+and `STATION_AGENT_PASSWORD`, using a long random password and file mode 0600. Create the Modal Secret
+once. Sign in at the HTTPS URL printed by the deployment using those values. The default GPU is L4.
+To seed a new cloud deployment with existing preferences, run
+`modal volume put --env main station-agent-trainer-state data/settings.json /settings.json` before opening the site.
+To deploy to a T4 instead, run `STATION_AGENT_GPU=T4 modal deploy --env main modal_deploy.py`.
+
+Modal's [official MCP endpoint](https://modal.com/docs/guide/mcp) is `https://mcp.modal.com/mcp`.
+Register it with `codex mcp add modal --url https://mcp.modal.com/mcp`. If Codex cannot register
+an OAuth client with Modal, use the authenticated Modal CLI commands above.
+
+## Host the frontend on Cloudflare
+
+The Worker serves the Vite build and forwards same-origin API requests to the Modal HTTPS origin.
+The website and API use the trainer login above. Microphone audio is sent to Modal for transcription.
+The Worker does not cache trainer responses.
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run build -- --outDir ../run/cloudflare-dist --emptyOutDir
+npx wrangler@4.177.0 deploy --var MODAL_ORIGIN:https://YOUR-TRAINER.modal.run --secrets-file data/modal-login.json
+```
+
+Use the actual Modal URL from `modal deploy` as `MODAL_ORIGIN`. Run the commands with an authenticated
+Wrangler profile for the Cloudflare account you want to use. The local launcher continues to use the
+Apple MLX models in `models/`.

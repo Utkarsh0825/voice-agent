@@ -8,12 +8,15 @@
 from __future__ import annotations
 
 import gc
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LLM_DIR = ROOT / "models" / "llm"
+STATE_DIR = Path(os.environ.get("STATION_AGENT_STATE", ROOT / "data"))
+MODAL_APP = os.environ.get("STATION_AGENT_MODAL")
 
 MODEL_INFO = {
     "Qwen3-4B-Instruct-2507-4bit": {"label": "Qwen3 4B Instruct (balanced, default)", "speed": "fast", "thinking": False},
@@ -24,6 +27,8 @@ EXEC = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx")
 
 
 def installed() -> list[dict]:
+    if MODAL_APP:
+        return [{"id": mid, **info} for mid, info in MODEL_INFO.items()]
     out = []
     for p in sorted(LLM_DIR.iterdir()) if LLM_DIR.exists() else []:
         if (p / "config.json").exists() and list(p.glob("*.safetensors")):
@@ -123,4 +128,9 @@ class Engine:
         return list(self.models)
 
 
-ENGINE = Engine()
+if MODAL_APP:
+    from .modal_llm import ModalEngine
+
+    ENGINE = ModalEngine(MODAL_APP, frozenset(MODEL_INFO))
+else:
+    ENGINE = Engine()
